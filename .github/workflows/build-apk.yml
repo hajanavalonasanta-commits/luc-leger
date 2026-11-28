@@ -1,0 +1,772 @@
+name: Construire l'APK
+
+# Fichier unique : il recrée tout le projet Android puis compile l'APK.
+# A placer dans le dépôt GitHub sous le nom : .github/workflows/build-apk.yml
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Installer Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Installer Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Créer le projet Android
+        shell: bash
+        run: |
+          set -e
+          mkdir -p projet && cd projet
+          mkdir -p 'app'
+          cat > 'app/build.gradle' <<'LLEOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'fr.andria.lucleger'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'fr.andria.lucleger'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.11.0'
+          }
+          LLEOF
+          mkdir -p 'app/src/main'
+          cat > 'app/src/main/AndroidManifest.xml' <<'LLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <!-- Uniquement pour charger les polices Google Fonts ; l'appli marche hors ligne. -->
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.TTS_SERVICE" />
+                  </intent>
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          LLEOF
+          mkdir -p 'app/src/main/assets'
+          cat > 'app/src/main/assets/index.html' <<'LLEOF'
+          <!DOCTYPE html>
+          <html lang="fr">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="theme-color" content="#0f5c34">
+          <title>Test Luc Léger</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+          <style>
+          /* VOICE: terrain de sport, direct, lisible à 2 m du téléphone
+             IDEA: le tableau d'affichage d'une piste d'athlétisme
+             PICTURE: le couloir de 20 m avec ses deux lignes et un coureur qui fait l'aller-retour
+             COLOUR and TYPE: brique de piste synthétique, lignes blanches, accent jaune chrono ; Barlow Condensed + Barlow
+             LAYOUT: tableau + couloir en haut, gros boutons, puis coureurs, puis résultats */
+          :root{color-scheme:light dark;
+          --bg:light-dark(#f3f4f1,#0f1511);--card:light-dark(#fff,#18211b);--ink:light-dark(#111813,#eef2ef);
+          --mute:light-dark(#5d6660,#a9b3ad);--track:#0f5c34;--track2:#0a4727;--red:#c8102e;--line:#fff;--acc:#fff;--bd:light-dark(#dde3df,#2c3a32)}
+          :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+          *{box-sizing:border-box;min-width:0}
+          body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+          h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05}
+          h1{font-size:clamp(26px,5vw,36px);margin:0}
+          h2{font-size:24px;margin:0 0 12px}
+          .wrap{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 48px}
+          .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+          .board{position:relative;overflow:hidden;background:linear-gradient(155deg,var(--track) 0 62%,var(--red) 62% 100%);color:#fff;border-radius:18px;padding:18px;box-shadow:0 10px 30px -14px #062a17}
+          .board>*{position:relative}
+          .motto{display:flex;align-items:center;gap:10px;margin:-4px 0 14px;font:600 15px "Barlow Condensed";letter-spacing:.02em}
+          .kepi{width:34px;height:26px;flex:none}
+          .goal{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:99px;background:#0005;font-size:14px}
+          .goal.ok{background:#fff;color:var(--track)}
+          .lead{margin:0 0 12px;color:var(--mute);font-size:15px}
+          .stats{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:10px}
+          .stat small{display:block;font-size:13px;opacity:.85}
+          .stat .num{font-size:clamp(34px,9vw,60px);white-space:nowrap}
+          .stat.big .num{font-size:clamp(60px,17vw,112px);color:var(--acc)}
+          .sub{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:15px;opacity:.95}
+          .sub b{font-family:"Barlow Condensed";font-size:20px}
+          .lane{position:relative;height:84px;margin-top:16px;border-radius:12px;background:repeating-linear-gradient(90deg,var(--track2) 0 10%,#0d5230 10% 20%);overflow:hidden;box-shadow:inset 0 0 0 2px #ffffff22}
+          .lane::before,.lane::after{content:"";position:absolute;top:0;bottom:0;width:5px;background:var(--line)}
+          .lane::before{left:7%}.lane::after{right:7%}
+          .lane .mid{position:absolute;left:7%;right:7%;top:50%;border-top:2px dashed #ffffff55}
+          .runner{position:absolute;top:50%;left:7%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#fff;border:6px solid var(--red);box-shadow:0 0 0 5px #ffffff33}
+          .lane .lab{position:absolute;bottom:4px;font-size:12px;opacity:.85}
+          .count{position:absolute;inset:0;display:none;place-items:center;font:700 64px "Barlow Condensed";color:#fff;background:#0007}
+          .prog{height:8px;background:#ffffff33;border-radius:9px;margin-top:12px;overflow:hidden}
+          .prog i{display:block;height:100%;width:0;background:var(--acc)}
+          .ctrls{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin:14px 0 22px}
+          button,select,input{font:inherit;font-size:16px;min-height:48px;border-radius:12px;color:inherit}
+          button{border:0;cursor:pointer;font-weight:600}
+          button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+          .go{background:var(--ink);color:var(--bg);font:700 24px "Barlow Condensed"}
+          .stop{background:var(--card);border:2px solid var(--bd)}
+          .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:16px}
+          .row{display:flex;gap:8px;flex-wrap:wrap}
+          .row input{flex:1 1 140px;border:1px solid var(--bd);background:var(--bg);padding:0 12px}
+          .row input.age{flex:0 1 90px}
+          .row button{background:var(--track);color:#fff;padding:0 18px}
+          .go{background:var(--red);color:#fff}
+          .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
+          .p{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:10px 12px;border-radius:12px;border:2px solid var(--bd);background:var(--bg);text-align:left;min-height:56px}
+          .p.run{border-color:var(--track)}
+          .p.out{opacity:.6;text-decoration:none}
+          .p span{font-size:13px;color:var(--mute)}
+          .p .x{font-size:13px;background:none;min-height:auto;padding:4px;color:var(--mute)}
+          .hint{font-size:14px;color:var(--mute);margin:8px 0 0}
+          .set{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+          .set label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+          .set select{border:1px solid var(--bd);background:var(--bg);padding:0 10px}
+          .chk{display:flex!important;align-items:center;gap:10px;color:var(--ink)!important;font-size:16px!important}
+          .chk input{width:22px;min-height:22px}
+          table{width:100%;border-collapse:collapse;font-size:15px}
+          th,td{padding:8px 6px;border-bottom:1px solid var(--bd);text-align:left}
+          td.n,th.n{text-align:right;white-space:nowrap}
+          .tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+          .tools button{background:var(--bg);border:1px solid var(--bd);padding:0 14px;font-size:15px}
+          .fig{position:relative;min-height:270px;margin-top:8px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+          .ph{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+          .ph select{border:1px solid var(--bd);background:var(--bg);padding:0 10px;flex:1 1 160px;max-width:260px}
+          .seg{display:flex;background:var(--bg);border:1px solid var(--bd);border-radius:12px;padding:3px}
+          .seg button{min-height:40px;padding:0 12px;background:none;font-size:15px;border-radius:9px;color:var(--mute)}
+          .seg button[aria-pressed=true]{background:var(--track);color:#fff}
+          .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+          .kpi{background:var(--bg);border-radius:12px;padding:10px 12px}
+          .kpi small{display:block;font-size:13px;color:var(--mute)}
+          .kpi .num{font-size:clamp(24px,6vw,32px);white-space:nowrap}
+          .kpi .up{color:var(--track)}.kpi .down{color:var(--red)}
+          :root[data-theme=dark] .kpi .up{color:#5fd08f}
+          @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .kpi .up{color:#5fd08f}}
+          .chart-line{fill:none;stroke:var(--track);stroke-width:3;stroke-linejoin:round;stroke-linecap:round}
+          :root[data-theme=dark] .chart-line{stroke:#5fd08f}
+          @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .chart-line{stroke:#5fd08f}}
+          .draw{stroke-dasharray:2000;stroke-dashoffset:2000;animation:dr 1.1s ease-out forwards}
+          @keyframes dr{to{stroke-dashoffset:0}}
+          @media(prefers-reduced-motion:reduce){.draw{animation:none;stroke-dashoffset:0}}
+          details{font-size:15px;color:var(--mute)}
+          details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--ink);font-weight:600}
+          .empty{color:var(--mute);font-size:15px}
+          @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--bd)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stats{grid-template-columns:1fr 1fr}.stat.big{grid-column:1/-1}}
+          @media(prefers-reduced-motion:reduce){.runner{transition:none}}
+          </style>
+          <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+          </head>
+          <body>
+          <div class="wrap">
+            <div class="top"><h1>Luc Léger · préparation Légion</h1><span class="hint" id="proto"></span></div>
+            <p class="lead">Navette 20 m pour s'entraîner aux épreuves physiques. Application personnelle, non officielle.</p>
+
+            <section class="board" aria-live="polite">
+              <div class="motto">
+                <svg class="kepi" viewBox="0 0 34 26" aria-hidden="true"><path d="M7 3h20l2 15H5z" fill="#fff"/><path d="M5 18h24v4H5z" fill="#1a1a1a"/><path d="M3 22h18l-4 3H5z" fill="#1a1a1a"/><path d="M7 3h20" stroke="#d9d9d9" stroke-width="2"/></svg>
+                <span>Honneur et Fidélité · Legio Patria Nostra</span>
+              </div>
+              <div class="stats">
+                <div class="stat big"><small>Palier</small><div class="num" id="lvl">1</div><span class="goal" id="gl"></span></div>
+                <div class="stat"><small>Vitesse</small><div class="num" id="spd">8,5</div><small>km/h</small></div>
+                <div class="stat"><small>Navette du palier</small><div class="num" id="sh">0/7</div></div>
+              </div>
+              <div class="sub">
+                <div>Temps <b id="tm">0:00</b></div>
+                <div>Distance <b id="dist">0 m</b></div>
+                <div>Navettes <b id="tot">0</b></div>
+                <div>Prochain bip <b id="nb">—</b></div>
+              </div>
+              <div class="lane" aria-hidden="true">
+                <div class="mid"></div><div class="runner" id="run"></div>
+                <span class="lab" style="left:8%">Ligne A</span><span class="lab" style="right:8%">Ligne B · 20 m</span>
+                <div class="count" id="cd">5</div>
+              </div>
+              <div class="prog"><i id="pg"></i></div>
+            </section>
+
+            <div class="ctrls">
+              <button class="go" id="go">Démarrer</button>
+              <button class="stop" id="stop">Arrêter</button>
+            </div>
+
+            <section class="card">
+              <h2>Coureurs</h2>
+              <form class="row" id="addf">
+                <input id="nm" placeholder="Nom du coureur" autocomplete="off" aria-label="Nom du coureur">
+                <input id="ag" class="age" type="number" min="6" max="99" inputmode="numeric" placeholder="Âge" aria-label="Âge">
+                <button type="submit">Ajouter</button>
+              </form>
+              <div class="people" id="pp"></div>
+              <p class="hint">Pendant le test, touche le nom d'un coureur quand il s'arrête (2 retards consécutifs à la ligne) : son palier est enregistré. Sans coureur, le bouton « Arrêter » enregistre ton propre résultat.</p>
+            </section>
+
+            <section class="card">
+              <div class="ph">
+                <h2 style="margin:0">Progression</h2>
+                <div class="seg" id="seg" role="group" aria-label="Mesure affichée">
+                  <button data-m="L" aria-pressed="true">Palier</button><button data-m="v" aria-pressed="false">VMA</button><button data-m="vo2" aria-pressed="false">VO2max</button>
+                </div>
+              </div>
+              <div class="row" style="margin-top:10px"><select id="who" aria-label="Coureur"></select></div>
+              <div class="fig" id="figw"><svg id="ch" role="img" aria-label="Courbe de progression"></svg></div>
+              <div class="kpis" id="kp"></div>
+            </section>
+
+            <section class="card">
+              <h2>Résultats</h2>
+              <div id="res"><p class="empty">Aucun résultat pour l'instant.</p></div>
+              <div class="tools"><button id="cp">Copier les résultats</button><button id="clr">Effacer l'historique</button></div>
+            </section>
+
+            <section class="card">
+              <h2>Réglages</h2>
+              <div class="set">
+                <label>Protocole
+                  <select id="pr">
+                    <option value="88">Léger 1988 · départ 8,5 km/h</option>
+                    <option value="82">Version départ 8 km/h (puis 9)</option>
+                  </select>
+                </label>
+                <label>Palier de départ
+                  <select id="st"></select>
+                </label>
+                <label>Palier objectif
+                  <select id="obj"></select>
+                </label>
+                <label class="chk"><input type="checkbox" id="vo" checked> Annonce vocale des paliers</label>
+                <label class="chk"><input type="checkbox" id="cdw" checked> Compte à rebours de 5 s</label>
+              </div>
+              <details style="margin-top:12px"><summary>Comment ça marche</summary>
+                <p>Cours entre les deux lignes espacées de 20 m en arrivant sur la ligne à chaque bip. La vitesse augmente de 0,5 km/h à chaque palier (environ 1 minute) ; un triple bip et la voix annoncent le changement. Le test s'arrête quand le coureur ne parvient plus à atteindre la ligne à temps deux fois de suite.</p>
+                <p>VO2max estimée (Léger et al., 1988), V = vitesse du dernier palier atteint : adultes (18 ans et +) VO2max = 6,0 × V − 24,4 ; 6 à 17 ans VO2max = 31,025 + 3,238 V − 3,248 âge + 0,1536 âge × V. La VMA affichée est la vitesse du palier atteint ; ce sont des estimations.</p>
+                <p>Garde l'écran allumé et le volume au maximum (ou branche une enceinte Bluetooth).</p>
+              </details>
+            </section>
+          </div>
+
+          <script>
+          {
+          const $=id=>document.getElementById(id);
+          const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+          const fr=(n,d=1)=>n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d});
+          const N88=[7,8,8,9,9,10,10,11,11,11,12,12,13,13,13,14,14,15,15,16,16];
+          const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+          let proto=store.get('ll_proto','88'), startLvl=1;
+          let people=store.get('ll_people',[]).map(p=>({name:p.name,age:p.age,out:null}));
+          let history=store.get('ll_hist',[]);
+          let levels=[], ev=[];
+
+          function buildLevels(){
+            levels=[];
+            for(let L=1;L<=21;L++){
+              const v=proto==='88'?8.5+0.5*(L-1):(L===1?8:8.5+0.5*(L-1));
+              const n=proto==='88'?N88[L-1]:Math.round(v/1.2);
+              levels.push({L,v,n,dt:72/v});
+            }
+          }
+          function buildEvents(){
+            // ev: une entrée par navette (temps de fin), à partir du palier de départ
+            ev=[];let t=0,tot=0;
+            for(const lv of levels){ if(lv.L<startLvl)continue;
+              for(let i=1;i<=lv.n;i++){t+=lv.dt;tot++;ev.push({t,L:lv.L,i,n:lv.n,v:lv.v,dt:lv.dt,tot,last:i===lv.n})}
+            }
+          }
+
+          // ---------- audio ----------
+          let ctx=null, nodes=[], speechTimers=[];
+          function beep(at,f=880,d=.16,vol=.9){
+            const o=ctx.createOscillator(),g=ctx.createGain();
+            o.type='square';o.frequency.value=f;
+            g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(vol*.35,at+.01);g.gain.setValueAtTime(vol*.35,at+d-.02);g.gain.linearRampToValueAtTime(0,at+d);
+            o.connect(g).connect(ctx.destination);o.start(at);o.stop(at+d+.02);nodes.push(o);
+            o.onended=()=>{nodes=nodes.filter(x=>x!==o)};
+          }
+          const NATIVE=window.AndroidApp||null; // pont Java fourni par l'application Android
+          function say(txt,delayS){
+            if(!$('vo').checked)return;
+            if(!NATIVE&&!('speechSynthesis' in window))return;
+            speechTimers.push(setTimeout(()=>{try{
+              if(NATIVE)NATIVE.speak(txt);
+              else{const u=new SpeechSynthesisUtterance(txt);u.lang='fr-FR';u.rate=1.1;speechSynthesis.speak(u)}
+            }catch(e){}},Math.max(0,delayS*1000)));
+          }
+          function cancelAudio(){nodes.forEach(o=>{try{o.stop()}catch(e){}});nodes=[];speechTimers.forEach(clearTimeout);speechTimers=[];
+            try{NATIVE?NATIVE.stopSpeaking():speechSynthesis.cancel()}catch(e){}}
+
+          // ---------- moteur ----------
+          let state='idle', t0=0, pausedAt=0, nextIdx=0, sched=null, raf=0, lead=0, wake=null;
+          const el=()=>ctx?ctx.currentTime-t0:0;
+
+          function scheduleFrom(time){
+            nextIdx=ev.findIndex(e=>e.t>time+.001);if(nextIdx<0)nextIdx=ev.length;
+          }
+          function tick(){
+            const now=el();
+            while(nextIdx<ev.length&&ev[nextIdx].t<now+.25){
+              const e=ev[nextIdx], at=t0+e.t;
+              if(e.last&&nextIdx<ev.length-1){beep(at,1040,.12);beep(at+.18,1040,.12);beep(at+.36,1040,.12);say('Palier '+(e.L+1),e.t-now+.6)}
+              else if(e.last){beep(at,600,.8)}
+              else beep(at);
+              nextIdx++;
+            }
+            if(now>ev[ev.length-1].t+1&&state==='run')finish();
+          }
+          function startRun(fromTime){
+            t0=ctx.currentTime-fromTime;scheduleFrom(fromTime);
+            clearInterval(sched);sched=setInterval(tick,25);tick();
+            cancelAnimationFrame(raf);raf=requestAnimationFrame(draw);
+          }
+          async function lockScreen(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+          function unlockScreen(){try{wake&&wake.release()}catch(e){}wake=null}
+
+          $('go').onclick=async()=>{
+            try{ if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)(); if(ctx.state==='suspended')await ctx.resume() }catch(e){}
+            if(!ctx){$('proto').textContent='Le son n’est pas disponible sur cet appareil.';return}
+            if(state==='idle'){
+              buildEvents();people.forEach(p=>p.out=null);renderPeople();goalSaid=goal>0&&startLvl>=goal;
+              lead=$('cdw').checked?5:0;
+              const s=ctx.currentTime+.05;
+              for(let k=lead;k>=1;k--){ if(k<=3)beep(s+(lead-k),700,.1,.6) }
+              beep(s+lead,880,.45);
+              say('Palier '+startLvl,lead+.5);
+              state='run';lockScreen();startRun(-(lead+.05));
+            }else if(state==='run'){
+              pausedAt=el();state='pause';clearInterval(sched);cancelAudio();
+            }else if(state==='pause'){
+              state='run';startRun(pausedAt);
+            }
+            ui();
+          };
+          $('stop').onclick=()=>{ if(state==='idle')return; finish(true) };
+
+          function current(now){
+            // dernière navette complétée et navette en cours
+            let k=0;while(k<ev.length&&ev[k].t<=now)k++;
+            const done=k?ev[k-1]:null, cur=ev[Math.min(k,ev.length-1)];
+            return {k,done,cur};
+          }
+          function fmt(s){s=Math.max(0,Math.floor(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+
+          function draw(){
+            const now=state==='pause'?pausedAt:el();
+            const cd=$('cd');
+            if(now<0){cd.style.display='grid';cd.textContent=Math.ceil(-now);}else cd.style.display='none';
+            const {k,cur}=current(Math.max(0,now));
+            const lv=cur.L, start=cur.t-cur.dt, frac=Math.min(1,Math.max(0,(now-start)/cur.dt));
+            $('lvl').textContent=lv;$('spd').textContent=fr(cur.v);showGoal(now<0?startLvl:lv);
+            $('sh').textContent=(k<ev.length?cur.i-1:cur.i)+'/'+cur.n;
+            $('tm').textContent=fmt(now);$('tot').textContent=k;$('dist').textContent=(k*20)+' m';
+            $('nb').textContent=now<0?'—':fr(Math.max(0,cur.t-now))+' s';
+            const dir=(cur.tot%2===1)?frac:1-frac; // aller puis retour
+            $('run').style.left=(7+86*(now<0?0:dir))+'%';
+            $('pg').style.width=(frac*100)+'%';
+            if(state==='run')raf=requestAnimationFrame(draw);
+          }
+
+          function vo2(v,age){
+            if(age&&age<18)return 31.025+3.238*v-3.248*age+0.1536*age*v;
+            return 6*v-24.4;
+          }
+          function record(name,age){
+            const now=state==='pause'?pausedAt:el();
+            const {k,cur}=current(Math.max(0,now));
+            const L=cur.L, v=cur.v;
+            const r={name,age:age||null,L,nav:k,dist:k*20,v,vo2:Math.round(vo2(v,age)*10)/10,date:new Date().toLocaleDateString('fr-FR'),ts:Date.now()};
+            history.unshift(r);store.set('ll_hist',history.slice(0,200));renderRes();return r;
+          }
+          function finish(manual){
+            if(state==='idle')return;
+            const runners=people.filter(p=>!p.out);
+            if(people.length===0){ if(el()>0)record('Moi',null) }
+            else runners.forEach(p=>p.out=record(p.name,p.age));
+            clearInterval(sched);cancelAudio();cancelAnimationFrame(raf);
+            if(ctx&&!manual)beep(ctx.currentTime+.05,600,.8);
+            state='idle';unlockScreen();ui();renderPeople();
+          }
+
+          // ---------- coureurs ----------
+          function renderPeople(){
+            $('pp').innerHTML=people.length?people.map((p,i)=>{
+              const s=p.out?`Palier ${p.out.L} · ${p.out.dist} m`:(state!=='idle'?'En course — toucher pour arrêter':(p.age?p.age+' ans':'Prêt'));
+              return `<div class="p ${p.out?'out':state!=='idle'?'run':''}" data-i="${i}" role="button" tabindex="0"><div><b>${esc(p.name)}</b><br><span>${esc(s)}</span></div>${state==='idle'?`<button class="x" data-del="${i}" aria-label="Retirer ${esc(p.name)}">✕</button>`:''}</div>`}).join(''):'<p class="empty">Ajoute un ou plusieurs coureurs pour un test en groupe.</p>';
+          }
+          $('pp').onclick=e=>{
+            const d=e.target.closest('[data-del]');
+            if(d){people.splice(+d.dataset.del,1);savePeople();renderPeople();return}
+            const c=e.target.closest('.p');if(!c||state==='idle')return;
+            const p=people[+c.dataset.i];if(p.out)return;
+            if(el()<0)return;
+            p.out=record(p.name,p.age);renderPeople();
+            if(people.every(x=>x.out))finish(true);
+          };
+          $('pp').onkeydown=e=>{if(e.key==='Enter'&&e.target.classList.contains('p'))e.target.click()};
+          function savePeople(){store.set('ll_people',people.map(p=>({name:p.name,age:p.age})))}
+          $('addf').onsubmit=e=>{
+            e.preventDefault();const n=$('nm').value.trim();if(!n)return;
+            const a=parseInt($('ag').value,10);
+            people.push({name:n,age:a>=6&&a<100?a:null,out:null});$('nm').value='';$('ag').value='';
+            savePeople();renderPeople();$('nm').focus();
+          };
+
+          // ---------- résultats ----------
+          function renderRes(){
+            renderChart();
+            if(!history.length){$('res').innerHTML='<p class="empty">Aucun résultat pour l’instant.</p>';return}
+            $('res').innerHTML=`<table class="stack"><thead><tr><th>Coureur</th><th class="n">Palier</th><th class="n">Distance</th><th class="n">VMA</th><th class="n">VO2max</th><th>Date</th></tr></thead><tbody>${
+              history.map(r=>`<tr><td>${esc(r.name)}${r.age?' ('+esc(r.age)+' ans)':''}</td><td class="n">${esc(r.L)}</td><td class="n">${esc(r.dist)} m</td><td class="n">${esc(fr(r.v))} km/h</td><td class="n">${esc(fr(r.vo2))}</td><td>${esc(r.date)}</td></tr>`).join('')}</tbody></table><p class="hint">VO2max en ml/kg/min, estimée.</p>`;
+          }
+          // ---------- courbe de progression ----------
+          let metric='L', who=store.get('ll_who','');
+          const MET={L:{lab:'Palier',u:'',d:0},v:{lab:'VMA',u:' km/h',d:1},vo2:{lab:'VO2max',u:'',d:1}};
+          function renderChart(){
+            const names=[...new Set(history.map(r=>r.name))];
+            if(!names.includes(who))who=names[0]||'';
+            $('who').innerHTML=names.length?names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join(''):'<option>Aucun coureur</option>';
+            $('who').value=who;$('who').disabled=!names.length;
+            drawChart();
+          }
+          function drawChart(){
+            const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+            const m=MET[metric];
+            const data=history.filter(r=>r.name===who).slice().reverse();
+            if(!data.length){
+              s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor" opacity=".6" font-size="15">Fais un premier test pour voir ta courbe</text>`;
+              $('kp').innerHTML='';return;
+            }
+            const vals=data.map(r=>r[metric]);
+            const showGoal=metric==='L'&&goal>0;
+            let lo=Math.min(...vals),hi=Math.max(...vals,showGoal?goal:-1e9);
+            if(metric==='L'){lo=Math.max(0,Math.floor(lo)-1);hi=Math.ceil(hi)+1}else{const p=Math.max(1,(hi-lo)*.25);lo=Math.floor(lo-p);hi=Math.ceil(hi+p)}
+            const narrow=W<520,pl=narrow?30:40,pr=18,pt=24,pb=30,iw=W-pl-pr,ih=H-pt-pb;
+            const X=i=>pl+(data.length===1?iw/2:i*iw/(data.length-1)),Y=v=>pt+ih-(v-lo)/(hi-lo)*ih;
+            const step=Math.max(1,Math.ceil((hi-lo)/(narrow?4:6)));
+            let g='';
+            for(let v=Math.ceil(lo);v<=hi;v+=step)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".1"/><text x="${pl-8}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="currentColor" opacity=".55">${v}</text>`;
+            if(showGoal)g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="var(--red)" stroke-width="2" stroke-dasharray="6 5"/><text x="${W-pr}" y="${Y(goal)-7}" text-anchor="end" font-size="12" font-weight="600" fill="var(--red)">Objectif ${goal}</text>`;
+            const pts=data.map((r,i)=>[X(i),Y(r[metric])]);
+            // courbe lissée
+            let d=`M${pts[0][0]},${pts[0][1]}`;
+            for(let i=1;i<pts.length;i++){const [x0,y0]=pts[i-1],[x1,y1]=pts[i],cx=(x0+x1)/2;d+=` C${cx},${y0} ${cx},${y1} ${x1},${y1}`}
+            const area=pts.length>1?`<path d="${d} L${pts[pts.length-1][0]},${pt+ih} L${pts[0][0]},${pt+ih}Z" fill="url(#gr)"/>`:'';
+            const best=Math.max(...vals),bi=vals.lastIndexOf(best);
+            const every=Math.max(1,Math.ceil(data.length/(narrow?3:6)));
+            let xl='';data.forEach((r,i)=>{if(i%every===0||i===data.length-1)xl+=`<text x="${X(i)}" y="${H-8}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".55">${esc((r.date||'').slice(0,5))}</text>`});
+            const dots=pts.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="${i===bi?7:4.5}" fill="${i===bi?'var(--red)':'var(--card)'}" stroke="${i===bi?'#fff':'var(--track)'}" stroke-width="${i===bi?3:2.5}"><title>${esc(data[i].date)} : ${esc(fr(vals[i],m.d))}${m.u}</title></circle>`).join('');
+            const [bx,by]=pts[bi],lx=Math.min(Math.max(bx,pl+40),W-pr-40);
+            s.innerHTML=`<defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f8a52" stop-opacity=".45"/><stop offset="1" stop-color="#1f8a52" stop-opacity="0"/></linearGradient></defs>${g}${area}<path class="chart-line draw" d="${d}"/>${dots}<text x="${lx}" y="${Math.max(14,by-14)}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--red)">Record ${esc(fr(best,m.d))}</text>${xl}`;
+            const first=vals[0],last=vals[vals.length-1],diff=last-first;
+            $('kp').innerHTML=`<div class="kpi"><small>Dernier test</small><div class="num">${esc(fr(last,m.d))}<small style="display:inline">${m.u}</small></div></div>
+            <div class="kpi"><small>Record</small><div class="num">${esc(fr(best,m.d))}<small style="display:inline">${m.u}</small></div></div>
+            <div class="kpi"><small>Depuis le 1er test</small><div class="num ${diff>0?'up':diff<0?'down':''}">${diff>0?'+':diff<0?'−':''}${esc(fr(Math.abs(diff),m.d))}</div></div>`;
+          }
+          const chRO=new ResizeObserver(drawChart);chRO.observe($('figw'));
+          $('who').onchange=()=>{who=$('who').value;store.set('ll_who',who);drawChart()};
+          $('seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;metric=b.dataset.m;
+            for(const x of $('seg').children)x.setAttribute('aria-pressed',x===b);drawChart()};
+
+          $('cp').onclick=async()=>{
+            const txt=history.map(r=>`${r.date} – ${r.name} : palier ${r.L}, ${r.dist} m, VMA ${fr(r.v)} km/h, VO2max ≈ ${fr(r.vo2)} ml/kg/min`).join('\n');
+            try{if(NATIVE)NATIVE.copy(txt||'Aucun résultat');else await navigator.clipboard.writeText(txt||'Aucun résultat');$('cp').textContent='Copié ✓'}catch(e){$('cp').textContent='Copie impossible'}
+            setTimeout(()=>$('cp').textContent='Copier les résultats',1800);
+          };
+          let clrArm=false;
+          $('clr').onclick=()=>{
+            if(!clrArm){clrArm=true;$('clr').textContent='Confirmer l’effacement';setTimeout(()=>{clrArm=false;$('clr').textContent='Effacer l’historique'},3000);return}
+            history=[];store.set('ll_hist',history);renderRes();clrArm=false;$('clr').textContent='Effacer l’historique';
+          };
+
+          // ---------- réglages ----------
+          let goal=store.get('ll_goal',0), goalSaid=false;
+          function showGoal(lv){
+            const g=$('gl');
+            if(!goal){g.style.display='none';return}
+            g.style.display='inline-block';
+            const ok=lv>=goal;g.classList.toggle('ok',ok);
+            g.textContent=ok?'Objectif palier '+goal+' atteint ✓':'Objectif : palier '+goal;
+            if(ok&&state==='run'&&!goalSaid){goalSaid=true;say('Objectif atteint',1.2)}
+          }
+          function fillStart(){
+            $('st').innerHTML=levels.map(l=>`<option value="${l.L}">Palier ${l.L} · ${fr(l.v)} km/h</option>`).join('');
+            $('st').value=startLvl;
+            $('obj').innerHTML='<option value="0">Aucun</option>'+levels.map(l=>`<option value="${l.L}">Palier ${l.L} · ${fr(l.v)} km/h</option>`).join('');
+            $('obj').value=goal;
+          }
+          $('obj').onchange=()=>{goal=+$('obj').value;store.set('ll_goal',goal);showGoal(+$('lvl').textContent);drawChart()};
+          $('pr').value=proto;
+          $('pr').onchange=()=>{if(state!=='idle')return;proto=$('pr').value;store.set('ll_proto',proto);buildLevels();fillStart();reset()};
+          $('st').onchange=()=>{if(state!=='idle')return;startLvl=+$('st').value;reset()};
+          function reset(){buildEvents();pausedAt=0;
+            const f=ev[0];$('lvl').textContent=f.L;$('spd').textContent=fr(f.v);$('sh').textContent='0/'+f.n;
+            $('tm').textContent='0:00';$('tot').textContent='0';$('dist').textContent='0 m';$('nb').textContent='—';$('run').style.left='7%';$('pg').style.width='0';
+            $('proto').textContent=proto==='88'?'Protocole Léger 1988':'Départ 8 km/h';showGoal(f.L);
+          }
+          function ui(){
+            $('go').textContent=state==='idle'?'Démarrer':state==='run'?'Pause':'Reprendre';
+            $('pr').disabled=$('st').disabled=state!=='idle';
+          }
+          document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&state==='run')lockScreen()});
+
+          buildLevels();fillStart();reset();renderPeople();renderRes();ui();
+          }
+          </script>
+          </body>
+          </html>
+          LLEOF
+          mkdir -p 'app/src/main/java/fr/andria/lucleger'
+          cat > 'app/src/main/java/fr/andria/lucleger/MainActivity.java' <<'LLEOF'
+          package fr.andria.lucleger;
+
+          import android.app.Activity;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.speech.tts.TextToSpeech;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import androidx.webkit.WebViewAssetLoader;
+
+          import java.util.Locale;
+
+          /**
+           * Test Luc Léger : affiche l'application web (assets/index.html) dans une WebView.
+           * - garde l'écran allumé pendant le test
+           * - fournit la voix (TextToSpeech) et le presse-papiers à la page via window.AndroidApp
+           */
+          public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
+
+              private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
+
+              private WebView web;
+              private TextToSpeech tts;
+              private volatile boolean ttsReady = false;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  getWindow().setStatusBarColor(Color.parseColor("#0F5C34"));
+
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);              // localStorage : historique des résultats
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setAllowFileAccess(false);
+                  s.setAllowContentAccess(false);
+
+                  web.addJavascriptInterface(new Bridge(), "AndroidApp");
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          return loader.shouldInterceptRequest(request.getUrl());
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          Uri u = request.getUrl();
+                          if ("appassets.androidplatform.net".equals(u.getHost())) return false;
+                          try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                          return true;
+                      }
+                  });
+
+                  setContentView(web);
+                  if (savedInstanceState != null) web.restoreState(savedInstanceState);
+                  else web.loadUrl(HOME);
+
+                  tts = new TextToSpeech(this, this);
+              }
+
+              @Override
+              public void onInit(int status) {
+                  if (status == TextToSpeech.SUCCESS) {
+                      int r = tts.setLanguage(Locale.FRANCE);
+                      ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                      tts.setSpeechRate(1.1f);
+                  }
+              }
+
+              private class Bridge {
+                  @JavascriptInterface
+                  public void speak(String text) {
+                      if (ttsReady && text != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ll");
+                  }
+
+                  @JavascriptInterface
+                  public void stopSpeaking() {
+                      if (tts != null) tts.stop();
+                  }
+
+                  @JavascriptInterface
+                  public void copy(final String text) {
+                      runOnUiThread(() -> {
+                          ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                          if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Résultats Luc Léger", text));
+                      });
+                  }
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle outState) {
+                  super.onSaveInstanceState(outState);
+                  web.saveState(outState);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack();
+                  else super.onBackPressed();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (tts != null) tts.shutdown();
+                  if (web != null) web.destroy();
+                  super.onDestroy();
+              }
+          }
+          LLEOF
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_launcher_background.xml' <<'LLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <!-- Fond vert et rouge en diagonale -->
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#0F5C34" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#C8102E" android:pathData="M108,40L108,108L20,108Z" />
+          </vector>
+          LLEOF
+          mkdir -p 'app/src/main/res/drawable'
+          cat > 'app/src/main/res/drawable/ic_launcher_foreground.xml' <<'LLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <!-- Képi blanc stylisé au-dessus de deux lignes de navette -->
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <!-- calot blanc -->
+              <path android:fillColor="#FFFFFF" android:pathData="M40,34L68,34L71,58L37,58Z" />
+              <!-- bandeau et visière -->
+              <path android:fillColor="#1A1A1A" android:pathData="M37,58L71,58L71,64L37,64Z" />
+              <path android:fillColor="#1A1A1A" android:pathData="M34,64L62,64L56,69L37,69Z" />
+              <!-- lignes de 20 m -->
+              <path android:fillColor="#FFFFFF" android:pathData="M32,74h4v12h-4z M72,74h4v12h-4z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M38,79h4v2h-4z M46,79h4v2h-4z M54,79h4v2h-4z M62,79h4v2h-4z" />
+          </vector>
+          LLEOF
+          mkdir -p 'app/src/main/res/mipmap-anydpi-v26'
+          cat > 'app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml' <<'LLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          LLEOF
+          mkdir -p 'app/src/main/res/values'
+          cat > 'app/src/main/res/values/strings.xml' <<'LLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Luc Léger</string>
+          </resources>
+          LLEOF
+          mkdir -p '.'
+          cat > 'build.gradle' <<'LLEOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          LLEOF
+          mkdir -p '.'
+          cat > 'gradle.properties' <<'LLEOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          LLEOF
+          mkdir -p '.'
+          cat > 'settings.gradle' <<'LLEOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'LucLeger'
+          include ':app'
+          LLEOF
+
+      - name: Compiler l'APK
+        working-directory: projet
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Mettre l'APK en téléchargement
+        uses: actions/upload-artifact@v4
+        with:
+          name: luc-leger-apk
+          path: projet/app/build/outputs/apk/debug/app-debug.apk
